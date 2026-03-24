@@ -1,0 +1,71 @@
+// Prisma schema — gym access control + ZKTeco sync
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+enum MembershipStatus {
+  ACTIVE
+  EXPIRED
+}
+
+enum AccessLogType {
+  ENTRY
+  EXIT
+}
+
+enum AppUserRole {
+  MEMBER
+  ADMIN
+}
+
+model User {
+  id            String   @id @default(uuid())
+  name          String
+  /// Internal numeric user id on the ZKTeco terminal (uid / enroll index).
+  zkUserId      Int      @unique
+  fingerprintId String?
+  faceId        String?
+  role          AppUserRole @default(MEMBER)
+
+  memberships Membership[]
+  accessLogs  AccessLog[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Membership {
+  id        String            @id @default(uuid())
+  /// One current membership row per user (renewals update this row).
+  userId    String            @unique
+  user      User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  status    MembershipStatus
+  expiresAt DateTime
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+  @@index([status])
+}
+
+model AccessLog {
+  id        String        @id @default(uuid())
+  userId    String
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  deviceIp  String
+  timestamp DateTime
+  type      AccessLogType
+
+  createdAt DateTime @default(now())
+
+  /// Dedupe: same physical event must not be inserted twice (cron + manual sync).
+  @@unique([userId, deviceIp, timestamp, type])
+  @@index([timestamp])
+}
